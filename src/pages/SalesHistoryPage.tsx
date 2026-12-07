@@ -60,11 +60,6 @@ export function SalesHistoryPage() {
   const [printingSaleId, setPrintingSaleId] = useState<string | null>(null);
   const [offer, setOffer] = useState<{ saleId: string; message: string } | null>(null);
 
-  const activeBounds = useMemo(() => {
-    if (range === 'custom') return customRangeBounds(customFrom, customTo);
-    return dateBounds(range);
-  }, [range, customFrom, customTo]);
-
   const load = useCallback(
     async (next?: {
       range?: Range;
