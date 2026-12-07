@@ -46,6 +46,8 @@ type AuthContextValue = {
   unlockAdmin: (pin: string) => Promise<void>;
   lockAdmin: () => void;
   refreshLicense: () => Promise<LicenseStatus>;
+  /** Re-read local shop readiness after bootstrap or backup restore (no full reload). */
+  refreshSetup: () => Promise<{ setupComplete: boolean; activated: boolean }>;
   /** Kept for PosPage compatibility — always no-ops / already done in offline edition. */
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   bindingComplete: boolean;
@@ -111,6 +113,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLicenseStatus(status);
     return status;
   }, []);
+
+  const refreshSetup = useCallback(async () => {
+    const hasAdmin = await licenseService.hasSetupUsers();
+    const isActivated = await licenseService.isActivated();
+    setSetupComplete(hasAdmin);
+    setActivated(isActivated);
+    await settingsRepository.setInitialSyncDone(hasAdmin && isActivated);
+    if (isActivated) {
+      await refreshLicense();
+    }
+    return { setupComplete: hasAdmin, activated: isActivated };
+  }, [refreshLicense]);
 
   const lockAdmin = useCallback(() => {
     setAdminUnlocked(false);
@@ -225,6 +239,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unlockAdmin,
       lockAdmin,
       refreshLicense,
+      refreshSetup,
       changePassword,
       bindingComplete: activated && setupComplete,
       initialSyncComplete: activated && setupComplete,
@@ -243,6 +258,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unlockAdmin,
       lockAdmin,
       refreshLicense,
+      refreshSetup,
       changePassword,
       runBindAndInitialSync,
     ],

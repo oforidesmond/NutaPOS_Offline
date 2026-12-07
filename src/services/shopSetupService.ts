@@ -35,20 +35,35 @@ export async function bootstrapShop(input: {
     });
   }
 
-  const orgId = crypto.randomUUID();
-  await settingsRepository.setJson(settingsRepository.keys.organization, {
-    id: orgId,
-    name: input.shopName.trim() || 'My Shop',
-    planType: 'PAID',
-    planStatus: 'ACTIVE',
-  } satisfies OrganizationDto);
+  // Older (v1) backups may already include shop settings without users — keep them.
+  const existingOrg = await settingsRepository.getJson<OrganizationDto>(settingsRepository.keys.organization);
+  if (!existingOrg) {
+    const orgId = crypto.randomUUID();
+    await settingsRepository.setJson(settingsRepository.keys.organization, {
+      id: orgId,
+      name: input.shopName.trim() || 'My Shop',
+      planType: 'PAID',
+      planStatus: 'ACTIVE',
+    } satisfies OrganizationDto);
+  } else if (input.shopName.trim() && input.shopName.trim() !== existingOrg.name) {
+    await settingsRepository.setJson(settingsRepository.keys.organization, {
+      ...existingOrg,
+      name: input.shopName.trim(),
+    } satisfies OrganizationDto);
+  }
 
-  await settingsRepository.setJson(settingsRepository.keys.taxSettings, {
-    enabled: Boolean(input.taxEnabled),
-    rate: Number(input.taxRate) || 0,
-  });
+  const existingTax = await settingsRepository.getJson(settingsRepository.keys.taxSettings);
+  if (!existingTax) {
+    await settingsRepository.setJson(settingsRepository.keys.taxSettings, {
+      enabled: Boolean(input.taxEnabled),
+      rate: Number(input.taxRate) || 0,
+    });
+  }
 
-  await settingsRepository.setJson(settingsRepository.keys.categories, []);
+  const existingCategories = await settingsRepository.getJson(settingsRepository.keys.categories);
+  if (existingCategories == null) {
+    await settingsRepository.setJson(settingsRepository.keys.categories, []);
+  }
 
   // Unlimited local sales — license gate is calendar-based.
   await trialRepository.ensureRow('offline', 999999999);

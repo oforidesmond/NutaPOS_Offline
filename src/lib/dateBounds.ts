@@ -24,10 +24,39 @@ export function shiftDayKey(dayKey: string, delta: number): string {
 }
 
 /**
- * Resolve ISO bounds for a preset. `customDay` is required when preset is `custom`.
+ * Inclusive UTC bounds spanning `fromKey`..`toKey` (YYYY-MM-DD).
+ * Swaps when from > to so the window is always valid.
+ */
+export function customRangeBounds(fromKey: string, toKey: string): { dateFrom: string; dateTo: string } {
+  const from = fromKey.trim() || toKey.trim();
+  const to = toKey.trim() || fromKey.trim();
+  if (!from || !to) {
+    const today = utcDayKey();
+    return dayBounds(today);
+  }
+  if (from <= to) {
+    return {
+      dateFrom: `${from}T00:00:00.000Z`,
+      dateTo: `${to}T23:59:59.999Z`,
+    };
+  }
+  return {
+    dateFrom: `${to}T00:00:00.000Z`,
+    dateTo: `${from}T23:59:59.999Z`,
+  };
+}
+
+/**
+ * Resolve ISO bounds for a preset.
+ * For `custom`, pass `customFrom` / `customTo` day keys (or a single day via `customFrom` only).
  * Matches Sales history lexicographic compare on `sold_at`.
  */
-export function dateBounds(preset: DateRangePreset, now = new Date(), customDay?: string): IsoBounds {
+export function dateBounds(
+  preset: DateRangePreset,
+  now = new Date(),
+  customFrom?: string,
+  customTo?: string,
+): IsoBounds {
   if (preset === 'today') {
     return dayBounds(utcDayKey(now));
   }
@@ -35,8 +64,9 @@ export function dateBounds(preset: DateRangePreset, now = new Date(), customDay?
     return dayBounds(shiftDayKey(utcDayKey(now), -1));
   }
   if (preset === 'custom') {
-    const key = customDay?.trim() || utcDayKey(now);
-    return dayBounds(key);
+    const from = customFrom?.trim() || utcDayKey(now);
+    const to = customTo?.trim() || from;
+    return customRangeBounds(from, to);
   }
   if (preset === 'week') {
     const start = new Date(now);

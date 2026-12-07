@@ -9,16 +9,28 @@ import { showToast } from '@/components/toast';
 import { useAuth } from '@/context/AuthContext';
 import { searchSales } from '@/db/saleRepository';
 import type { Sale } from '@/db/schema';
-import { dateBounds, type DateRangePreset, type IsoBounds } from '@/lib/dateBounds';
+import {
+  customRangeBounds,
+  dateBounds,
+  utcDayKey,
+  type DateRangePreset,
+  type IsoBounds,
+} from '@/lib/dateBounds';
 import { getPeriodSummary, type PeriodSummary } from '@/services/analyticsService';
 import { printSaleReceipt, printSaleWithBrowser } from '@/services/printerService';
 import { text } from '@/theme';
 
-type Range = Extract<DateRangePreset, 'today' | 'week' | 'month' | 'all'>;
+type Range = Extract<DateRangePreset, 'today' | 'week' | 'month' | 'all' | 'custom'>;
 
-function parseRangeParam(value: string | null): Range | null {
+function parseRangeParam(value: string | null): Exclude<Range, 'custom'> | null {
   if (value === 'today' || value === 'week' || value === 'month' || value === 'all') return value;
   return null;
+}
+
+function dayKeyFromParam(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  return raw.slice(0, 10);
 }
 
 export function SalesHistoryPage() {
@@ -26,15 +38,18 @@ export function SalesHistoryPage() {
   const [searchParams] = useSearchParams();
   const { adminUnlocked } = useAuth();
 
-  const urlFrom = searchParams.get('from')?.trim() || undefined;
-  const urlTo = searchParams.get('to')?.trim() || undefined;
-  const urlRange = parseRangeParam(searchParams.get('range'));
+  const urlFrom = dayKeyFromParam(searchParams.get('from'));
+  const urlTo = dayKeyFromParam(searchParams.get('to'));
+  const rawRange = searchParams.get('range');
+  const urlRange = parseRangeParam(rawRange);
+  const initialCustom = rawRange === 'custom' || (!urlRange && (!!urlFrom || !!urlTo));
+  const initialFrom = urlFrom || utcDayKey();
+  const initialTo = urlTo || urlFrom || utcDayKey();
 
   const [loading, setLoading] = useState(true);
-  const [range, setRange] = useState<Range>(urlRange ?? (urlFrom || urlTo ? 'today' : 'week'));
-  const [customBounds, setCustomBounds] = useState<IsoBounds | null>(
-    urlFrom || urlTo ? { dateFrom: urlFrom, dateTo: urlTo } : null,
-  );
+  const [range, setRange] = useState<Range>(initialCustom ? 'custom' : (urlRange ?? 'week'));
+  const [customFrom, setCustomFrom] = useState(initialFrom);
+  const [customTo, setCustomTo] = useState(initialTo);
   const [payment, setPayment] = useState('');
   const [receiptQuery, setReceiptQuery] = useState('');
   const [minAmountStr, setMinAmountStr] = useState('');
@@ -46,25 +61,30 @@ export function SalesHistoryPage() {
   const [offer, setOffer] = useState<{ saleId: string; message: string } | null>(null);
 
   const activeBounds = useMemo(() => {
-    if (customBounds) return customBounds;
+    if (range === 'custom') return customRangeBounds(customFrom, customTo);
     return dateBounds(range);
-  }, [customBounds, range]);
+  }, [range, customFrom, customTo]);
 
   const load = useCallback(
     async (next?: {
       range?: Range;
       bounds?: IsoBounds | null;
+      customFrom?: string;
+      customTo?: string;
       receiptQuery?: string;
       minAmountStr?: string;
       maxAmountStr?: string;
       payment?: string;
     }) => {
       const activeRange = next?.range ?? range;
+      const fromKey = next?.customFrom ?? customFrom;
+      const toKey = next?.customTo ?? customTo;
       const bounds =
         next?.bounds !== undefined
-          ? next.bounds ?? dateBounds(activeRange)
-          : customBounds && next?.range == null
-            ? customBounds
+          ? next.bounds ??
+            (activeRange === 'custom' ? customRangeBounds(fromKey, toKey) : dateBounds(activeRange))
+          : activeRange === 'custom'
+            ? customRangeBounds(fromKey, toKey)
             : dateBounds(activeRange);
       const activeReceipt = next?.receiptQuery ?? receiptQuery;
       const activeMin = next?.minAmountStr ?? minAmountStr;
@@ -116,7 +136,7 @@ export function SalesHistoryPage() {
         setLoading(false);
       }
     },
-    [range, customBounds, receiptQuery, minAmountStr, maxAmountStr, payment],
+    [range, customFrom, customTo, receiptQuery, minAmountStr, maxAmountStr, payment],
   );
 
   useEffect(() => {
@@ -126,8 +146,10 @@ export function SalesHistoryPage() {
   }, []);
 
   const clearFilters = () => {
+    const today = utcDayKey();
     setRange('week');
-    setCustomBounds(null);
+    setCustomFrom(today);
+    setCustomTo(today);
     setPayment('');
     setReceiptQuery('');
     setMinAmountStr('');
@@ -145,14 +167,28 @@ export function SalesHistoryPage() {
 
   const selectRange = (item: Range) => {
     setRange(item);
-    setCustomBounds(null);
     if (feedbackMessage) setFeedbackMessage(null);
+    if (item === 'custom') {
+      const from = customFrom || utcDayKey();
+      const to = customTo || from;
+      setCustomFrom(from);
+      setCustomTo(to);
+      void load({ range: 'custom', customFrom: from, customTo: to });
+      return;
+    }
     void load({ range: item, bounds: null });
+  };
+
+  const applyCustomRange = (from: string, to: string) => {
+    setRange('custom');
+    setCustomFrom(from);
+    setCustomTo(to);
+    if (feedbackMessage) setFeedbackMessage(null);
+    void load({ range: 'custom', customFrom: from, customTo: to });
   };
 
   const hasActiveFilters =
     range !== 'week' ||
-    customBounds != null ||
     receiptQuery.trim().length > 0 ||
     minAmountStr.trim().length > 0 ||
     maxAmountStr.trim().length > 0 ||
@@ -202,12 +238,13 @@ export function SalesHistoryPage() {
     if (range === 'today') q.set('range', 'today');
     else if (range === 'week') q.set('range', 'week');
     else if (range === 'month') q.set('range', 'month');
-    else if (customBounds?.dateFrom) {
+    else if (range === 'custom') {
       q.set('range', 'custom');
-      q.set('day', customBounds.dateFrom.slice(0, 10));
+      q.set('from', customFrom);
+      q.set('to', customTo);
     } else q.set('range', 'today');
     return `/admin/reports?${q.toString()}`;
-  }, [range, customBounds]);
+  }, [range, customFrom, customTo]);
 
   return (
     <Screen header={<GlassHeader title="Sales history" backTo="/pos" />}>
@@ -241,24 +278,39 @@ export function SalesHistoryPage() {
         ) : null}
 
         <div className="filter-chips" role="group" aria-label="Date range">
-          {(['today', 'week', 'month', 'all'] as const).map((item) => (
+          {(['today', 'week', 'month', 'all', 'custom'] as const).map((item) => (
             <button
               key={item}
               type="button"
-              className={`filter-chip${range === item && !customBounds ? ' filter-chip-on' : ''}`}
-              aria-pressed={range === item && !customBounds}
+              className={`filter-chip${range === item ? ' filter-chip-on' : ''}`}
+              aria-pressed={range === item}
               onClick={() => selectRange(item)}
             >
               {item}
             </button>
           ))}
         </div>
-        {customBounds ? (
-          <p style={text.caption}>
-            Custom window from reports
-            {activeBounds.dateFrom ? ` · from ${activeBounds.dateFrom.slice(0, 10)}` : ''}
-            {activeBounds.dateTo ? ` · to ${activeBounds.dateTo.slice(0, 10)}` : ''}
-          </p>
+        {range === 'custom' ? (
+          <div className="filter-pair" role="group" aria-label="Custom date range">
+            <TextField
+              label="From"
+              type="date"
+              value={customFrom}
+              onChange={(event) => {
+                const next = event.target.value || utcDayKey();
+                applyCustomRange(next, customTo || next);
+              }}
+            />
+            <TextField
+              label="To"
+              type="date"
+              value={customTo}
+              onChange={(event) => {
+                const next = event.target.value || utcDayKey();
+                applyCustomRange(customFrom || next, next);
+              }}
+            />
+          </div>
         ) : null}
         <TextField
           label="Receipt contains"

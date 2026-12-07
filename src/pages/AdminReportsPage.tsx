@@ -39,6 +39,12 @@ function pct(n: number | null): string {
   return `${sign}${n.toFixed(0)}%`;
 }
 
+function dayKeyFromParam(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  return raw.slice(0, 10);
+}
+
 function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="report-kpi">
@@ -64,13 +70,17 @@ function paymentBarWidth(bucket: PaymentBucket, max: number): string {
 
 function AdminReportsInner() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialDay = searchParams.get('day')?.trim() || utcDayKey();
+  const today = utcDayKey();
   const initialPreset = (searchParams.get('range') as ReportPreset | null) ?? 'today';
+  const legacyDay = dayKeyFromParam(searchParams.get('day'));
+  const initialFrom = dayKeyFromParam(searchParams.get('from')) || legacyDay || today;
+  const initialTo = dayKeyFromParam(searchParams.get('to')) || legacyDay || initialFrom;
 
   const [preset, setPreset] = useState<ReportPreset>(
     ['today', 'yesterday', 'week', 'month', 'custom'].includes(initialPreset) ? initialPreset : 'today',
   );
-  const [customDay, setCustomDay] = useState(initialDay);
+  const [customFrom, setCustomFrom] = useState(initialFrom);
+  const [customTo, setCustomTo] = useState(initialTo);
   const [topMode, setTopMode] = useState<'revenue' | 'quantity'>('revenue');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,16 +91,24 @@ function AdminReportsInner() {
   const [staff, setStaff] = useState<StaffBucket[]>([]);
   const [stock, setStock] = useState<StockHealth | null>(null);
 
-  const bounds = useMemo(() => dateBounds(preset, new Date(), customDay), [preset, customDay]);
+  const bounds = useMemo(
+    () => dateBounds(preset, new Date(), customFrom, customTo),
+    [preset, customFrom, customTo],
+  );
 
   const historyQuery = useMemo(() => {
     const q = new URLSearchParams();
-    if (bounds.dateFrom) q.set('from', bounds.dateFrom);
-    if (bounds.dateTo) q.set('to', bounds.dateTo);
-    if (preset === 'today' || preset === 'yesterday' || preset === 'custom') {
+    if (preset === 'custom' || preset === 'yesterday') {
+      q.set('range', 'custom');
+      if (bounds.dateFrom) q.set('from', bounds.dateFrom.slice(0, 10));
+      if (bounds.dateTo) q.set('to', bounds.dateTo.slice(0, 10));
+    } else if (preset === 'today') {
       q.set('range', 'today');
-    } else if (preset === 'week') q.set('range', 'week');
-    else if (preset === 'month') q.set('range', 'month');
+    } else if (preset === 'week') {
+      q.set('range', 'week');
+    } else if (preset === 'month') {
+      q.set('range', 'month');
+    }
     return q.toString();
   }, [bounds, preset]);
 
@@ -126,26 +144,36 @@ function AdminReportsInner() {
   useEffect(() => {
     const next = new URLSearchParams();
     next.set('range', preset);
-    if (preset === 'custom' || preset === 'today' || preset === 'yesterday') {
-      next.set('day', preset === 'custom' ? customDay : preset === 'yesterday' ? shiftDayKey(utcDayKey(), -1) : utcDayKey());
+    if (preset === 'custom') {
+      next.set('from', customFrom);
+      next.set('to', customTo);
+    } else if (preset === 'today') {
+      next.set('from', utcDayKey());
+      next.set('to', utcDayKey());
+    } else if (preset === 'yesterday') {
+      const y = shiftDayKey(utcDayKey(), -1);
+      next.set('from', y);
+      next.set('to', y);
     }
     setSearchParams(next, { replace: true });
-  }, [preset, customDay, setSearchParams]);
+  }, [preset, customFrom, customTo, setSearchParams]);
 
   const selectPreset = (next: ReportPreset) => {
     setPreset(next);
-    if (next === 'today') setCustomDay(utcDayKey());
-    if (next === 'yesterday') setCustomDay(shiftDayKey(utcDayKey(), -1));
-  };
-
-  const stepDay = (deltaDays: number) => {
-    const base =
-      preset === 'custom' || preset === 'today' || preset === 'yesterday'
-        ? customDay || utcDayKey()
-        : utcDayKey();
-    const next = shiftDayKey(base, deltaDays);
-    setCustomDay(next);
-    setPreset('custom');
+    if (next === 'today') {
+      const d = utcDayKey();
+      setCustomFrom(d);
+      setCustomTo(d);
+    }
+    if (next === 'yesterday') {
+      const d = shiftDayKey(utcDayKey(), -1);
+      setCustomFrom(d);
+      setCustomTo(d);
+    }
+    if (next === 'custom') {
+      setCustomFrom((prev) => prev || utcDayKey());
+      setCustomTo((prev) => prev || utcDayKey());
+    }
   };
 
   const maxPayment = payments[0]?.amount ?? 0;
@@ -163,7 +191,7 @@ function AdminReportsInner() {
               ['yesterday', 'Yesterday'],
               ['week', '7 days'],
               ['month', 'Month'],
-              ['custom', 'Day'],
+              ['custom', 'Custom'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -178,19 +206,28 @@ function AdminReportsInner() {
           ))}
         </div>
 
-        <div className="report-day-nav">
-          <Button title="← Prev day" variant="secondary" onClick={() => stepDay(-1)} />
-          <TextField
-            label="Calendar day"
-            type="date"
-            value={customDay}
-            onChange={(event) => {
-              setCustomDay(event.target.value || utcDayKey());
-              setPreset('custom');
-            }}
-          />
-          <Button title="Next day →" variant="secondary" onClick={() => stepDay(1)} />
-        </div>
+        {preset === 'custom' ? (
+          <div className="filter-pair" role="group" aria-label="Custom date range">
+            <TextField
+              label="From"
+              type="date"
+              value={customFrom}
+              onChange={(event) => {
+                setCustomFrom(event.target.value || utcDayKey());
+                setPreset('custom');
+              }}
+            />
+            <TextField
+              label="To"
+              type="date"
+              value={customTo}
+              onChange={(event) => {
+                setCustomTo(event.target.value || utcDayKey());
+                setPreset('custom');
+              }}
+            />
+          </div>
+        ) : null}
 
         {error ? <FeedbackBanner variant="error" message={error} /> : null}
         {loading ? <p style={text.callout}>Loading reports…</p> : null}
@@ -200,7 +237,7 @@ function AdminReportsInner() {
             {empty ? (
               <div className="history-empty">
                 <p style={text.headline}>No sales in this period</p>
-                <p style={text.callout}>Try another day, or complete a checkout on POS.</p>
+                <p style={text.callout}>Try another range, or complete a checkout on POS.</p>
               </div>
             ) : (
               <>

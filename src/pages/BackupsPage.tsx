@@ -71,15 +71,20 @@ export function BackupsPage() {
       <input
         ref={fileRef}
         type="file"
-        accept="application/json,.json"
-        hidden
+        accept="application/json,.json,text/json"
+        className="file-input-visually-hidden"
         aria-label="Backup file"
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (file) void restoreFile(file);
         }}
       />
-      <Button title="Restore a backup file" variant="secondary" onClick={() => fileRef.current?.click()} />
+      <Button
+        title="Restore a backup file"
+        variant="secondary"
+        onClick={() => fileRef.current?.click()}
+        disabled={busyName != null}
+      />
       {rows.length === 0 ? (
         <div className="history-empty">
           <p style={text.headline}>No backups yet</p>
