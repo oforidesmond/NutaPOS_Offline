@@ -471,6 +471,14 @@ h2 {
 
 .cart-head {
   justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.cart-head-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
 }
 
 .cart-count {
@@ -484,6 +492,106 @@ h2 {
   align-items: center;
   justify-content: center;
   font-weight: 600;
+}
+
+.cart-hold {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cart-hold:active {
+  background: var(--page);
+}
+
+.held-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.held-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.held-manage {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.held-chips {
+  display: flex;
+  gap: var(--space-sm);
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.held-chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.held-chip:active {
+  background: var(--white);
+}
+
+.held-sheet-list {
+  list-style: none;
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.held-sheet-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+
+.held-sheet-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.held-sheet-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.held-sheet-actions .btn {
+  flex: 1;
 }
 
 .cart-empty {

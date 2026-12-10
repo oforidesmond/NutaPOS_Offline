@@ -16,6 +16,8 @@ type State = {
   addQty: (key: string, delta: number) => void;
   removeLine: (key: string) => void;
   clear: () => void;
+  /** Replace the entire cart (used by held-sale restore). */
+  replaceLines: (lines: CartLine[]) => void;
   /**
    * Refresh line product snapshots from IndexedDB after catalog sync.
    * Drops lines whose products were deleted locally.
@@ -59,6 +61,7 @@ export const useCartStore = create<State>((set, get) => ({
   },
   removeLine: (key) => set({ lines: get().lines.filter((line) => line.key !== key) }),
   clear: () => set({ lines: [] }),
+  replaceLines: (lines) => set({ lines: lines.map((line) => ({ ...line, quantity: cappedQty(line.quantity) })) }),
   rehydrateFromDb: async () => {
     const next: CartLine[] = [];
     for (const line of get().lines) {

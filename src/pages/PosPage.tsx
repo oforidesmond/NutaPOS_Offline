@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { FeedbackBanner } from '@/components/FeedbackBanner';
 import { FinalizeSaleModal } from '@/components/FinalizeSaleModal';
 import { GlassHeader } from '@/components/GlassHeader';
+import { HeldSalesSheet } from '@/components/HeldSalesSheet';
+import { HeldSalesStrip } from '@/components/HeldSalesStrip';
 import { LicenseBanner } from '@/components/LicenseBanner';
 import { ProductResultList } from '@/components/ProductResultList';
 import { SaleCompleteSheet } from '@/components/SaleCompleteSheet';
@@ -29,6 +31,7 @@ import { saleService } from '@/services/saleService';
 import { computeStockShortages, type StockShortage } from '@/services/stockVarianceService';
 import { createTemporaryProduct } from '@/services/temporaryProductService';
 import { trialManager } from '@/services/trialManager';
+import { useCartDraftsStore } from '@/stores/cartDraftsStore';
 import { useCartStore, type CartLine } from '@/stores/cartStore';
 import { text } from '@/theme';
 import type { VarianceByLineKey } from '@/types/stockVariance';
@@ -49,8 +52,15 @@ export function PosPage() {
   const removeLine = useCartStore((state) => state.removeLine);
   const clearCart = useCartStore((state) => state.clear);
   const rehydrateFromDb = useCartStore((state) => state.rehydrateFromDb);
+  const drafts = useCartDraftsStore((state) => state.drafts);
+  const hydrateDrafts = useCartDraftsStore((state) => state.hydrate);
+  const holdActiveCart = useCartDraftsStore((state) => state.holdActiveCart);
+  const restoreDraft = useCartDraftsStore((state) => state.restoreDraft);
+  const discardDraft = useCartDraftsStore((state) => state.discardDraft);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [heldOpen, setHeldOpen] = useState(false);
+  const [heldAtCapHint, setHeldAtCapHint] = useState(false);
   const [qtyLine, setQtyLine] = useState<CartLine | null>(null);
   const [nameLine, setNameLine] = useState<CartLine | null>(null);
   const [payOpen, setPayOpen] = useState(false);
@@ -71,6 +81,7 @@ export function PosPage() {
 
   const blocking =
     menuOpen ||
+    heldOpen ||
     payOpen ||
     upgradeOpen ||
     varianceOpen ||
@@ -94,6 +105,51 @@ export function PosPage() {
   useEffect(() => {
     void rehydrateFromDb();
   }, [rehydrateFromDb]);
+
+  useEffect(() => {
+    void hydrateDrafts();
+  }, [hydrateDrafts]);
+
+  const openHeldSheet = useCallback((atCap = false) => {
+    setHeldAtCapHint(atCap);
+    setHeldOpen(true);
+  }, []);
+
+  const onHoldCart = useCallback(async () => {
+    const result = await holdActiveCart();
+    if (!result.ok) {
+      if (result.reason === 'at_cap') openHeldSheet(true);
+      return;
+    }
+    showToast('Held', 'Ready for next customer.');
+  }, [holdActiveCart, openHeldSheet]);
+
+  const onResumeDraft = useCallback(
+    async (id: string) => {
+      const result = await restoreDraft(id);
+      if (!result.ok) {
+        if (result.reason === 'at_cap') {
+          openHeldSheet(true);
+          showToast('Held sales full', 'Resume or discard one before swapping.');
+          return;
+        }
+        showToast('Held sale missing', 'That cart is no longer available.');
+        return;
+      }
+      setHeldOpen(false);
+      setHeldAtCapHint(false);
+      showToast(result.swapped ? 'Swapped with held sale' : 'Held sale restored', 'Continue ringing up.');
+    },
+    [openHeldSheet, restoreDraft],
+  );
+
+  const onDiscardDraft = useCallback(
+    async (id: string) => {
+      await discardDraft(id);
+      showToast('Held sale discarded');
+    },
+    [discardDraft],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -318,13 +374,29 @@ export function PosPage() {
 
       <section className="pane pos-cart" aria-label="Cart and checkout">
         <div className="cart-head">
-          <h2 style={text.title2}>Cart</h2>
-          {lines.length > 0 ? <span className="cart-count">{lines.length}</span> : null}
+          <div className="cart-head-title">
+            <h2 style={text.title2}>Cart</h2>
+            {lines.length > 0 ? <span className="cart-count">{lines.length}</span> : null}
+          </div>
+          {lines.length > 0 ? (
+            <button type="button" className="cart-hold" onClick={() => void onHoldCart()}>
+              Hold
+            </button>
+          ) : null}
         </div>
+        <HeldSalesStrip
+          drafts={drafts}
+          onResume={(id) => void onResumeDraft(id)}
+          onManage={() => openHeldSheet(false)}
+        />
         {lines.length === 0 ? (
           <div className="cart-empty">
             <p style={text.headline}>No items yet</p>
-            <p style={text.caption}>Scan or search to add products</p>
+            <p style={text.caption}>
+              {drafts.length > 0
+                ? 'Scan for a new sale, or resume a held cart above'
+                : 'Scan or search to add products'}
+            </p>
             <Link to="/scanner" className="btn btn-primary cart-scan">
               Scan barcode
             </Link>
@@ -379,6 +451,18 @@ export function PosPage() {
       >
         Complete sale • GHS {totals.totalAmount.toFixed(2)}
       </button>
+
+      <HeldSalesSheet
+        open={heldOpen}
+        drafts={drafts}
+        atCapHint={heldAtCapHint}
+        onClose={() => {
+          setHeldOpen(false);
+          setHeldAtCapHint(false);
+        }}
+        onResume={(id) => void onResumeDraft(id)}
+        onDiscard={(id) => void onDiscardDraft(id)}
+      />
 
       <Sheet open={menuOpen} title="Menu" onClose={() => setMenuOpen(false)}>
         <h2 style={text.title2}>Menu</h2>

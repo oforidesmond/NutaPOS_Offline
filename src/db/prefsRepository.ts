@@ -17,6 +17,7 @@ export const PREF_KEYS = {
   lowStorageDay: 'low_storage_day',
   installationId: 'installation_id',
   deviceBindingCompleted: 'device_binding_completed',
+  cartDrafts: 'cart_drafts',
 } as const;
 
 export type DefaultPrinter = {
