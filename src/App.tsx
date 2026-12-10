@@ -19,6 +19,7 @@ import { PaywallPage } from '@/pages/PaywallPage';
 import { PosPage } from '@/pages/PosPage';
 import { PrinterSettingsPage } from '@/pages/PrinterSettingsPage';
 import { ProductSearchPage } from '@/pages/ProductSearchPage';
+import { ReturnsPage } from '@/pages/ReturnsPage';
 import { SalesHistoryPage } from '@/pages/SalesHistoryPage';
 import { ScannerPage } from '@/pages/ScannerPage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -58,6 +59,14 @@ export function App() {
               element={
                 <RequireReady>
                   <ProductSearchPage />
+                </RequireReady>
+              }
+            />
+            <Route
+              path="/returns"
+              element={
+                <RequireReady>
+                  <ReturnsPage />
                 </RequireReady>
               }
             />
