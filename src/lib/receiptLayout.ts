@@ -1,6 +1,7 @@
 import { productRepository } from '@/db/productRepository';
 import { getSaleWithItems } from '@/db/saleRepository';
 import { settingsRepository } from '@/db/settingsRepository';
+import { labelForReceiptLine } from '@/lib/oneOffLabel';
 import { formatQty } from '@/lib/quantity';
 import type { OrganizationDto } from '@/types/organization';
 
@@ -139,7 +140,8 @@ export async function buildThermalReceipt(saleId: string): Promise<string> {
 
   for (const item of items) {
     const product = await productRepository.findById(item.product_id);
-    const label = product?.name ?? item.product_id.slice(0, 8);
+    const baseName = product?.name ?? item.product_id.slice(0, 8);
+    const label = labelForReceiptLine(baseName, item.is_temporary_product === 1);
     lines.push(padReceiptLine(`${label} x${formatQty(item.quantity)}`, formatMoney(item.total_price)));
   }
 

@@ -12,6 +12,7 @@ import {
   utcDayKey,
   type DateRangePreset,
 } from '@/lib/dateBounds';
+import { ONE_OFF_LABEL } from '@/lib/oneOffLabel';
 import {
   comparePeriods,
   getPaymentBreakdown,
@@ -268,6 +269,12 @@ function AdminReportsInner() {
                       message={`Profit incomplete — ${summary.linesMissingCost} line(s) missing cost (sales before this update).`}
                     />
                   ) : null}
+                  {summary.oneOffLineCount > 0 ? (
+                    <p style={text.caption}>
+                      {ONE_OFF_LABEL} items: {money(summary.oneOffRevenue)} · {summary.oneOffLineCount} line
+                      {summary.oneOffLineCount === 1 ? '' : 's'}
+                    </p>
+                  ) : null}
                 </section>
 
                 <section className="report-section" aria-label="Payment mix">
@@ -323,7 +330,12 @@ function AdminReportsInner() {
                       {topProducts.map((row) => (
                         <div key={row.productId} className="list-row report-list-row">
                           <div>
-                            <p style={text.body}>{row.name}</p>
+                            <p style={text.body} className="history-line-name">
+                              <span>{row.name}</span>
+                              {row.isOneOff ? (
+                                <span className="badge badge-one-off">{ONE_OFF_LABEL}</span>
+                              ) : null}
+                            </p>
                             <p style={text.footnote}>
                               {row.quantity} units · {money(row.revenue)}
                             </p>

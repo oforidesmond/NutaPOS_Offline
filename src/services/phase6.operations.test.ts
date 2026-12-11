@@ -152,11 +152,11 @@ describe('phase 6 local operations', () => {
     const csv = await batchOperationsService.exportSalesCSV({ start: '2026-06-01', end: '2026-06-30' });
     const lines = csv.split('\n');
     expect(lines[0]).toBe(
-      'Receipt,Sold at,Product,Qty,Unit price,Unit cost,Line profit,Sale total,Sale tax,Payment,Synced',
+      'Receipt,Sold at,Product,Qty,Unit price,Unit cost,Line profit,Sale total,Sale tax,Payment,Synced,One-off',
     );
-    expect(csv).toContain('RCP-SYNC,2026-06-15T12:00:00.000Z,Apple,1.5,2,1,2.5,4,0.4,CASH,yes');
-    expect(csv).toContain('RCP-LOCAL,2026-06-16T08:00:00.000Z,,2,2,1,2,4,0.4,CARD,no');
-    expect(csv).toContain('RCP-EMPTY,2026-06-17T08:00:00.000Z,,0,,,,4,0.4,CASH,yes');
+    expect(csv).toContain('RCP-SYNC,2026-06-15T12:00:00.000Z,Apple,1.5,2,1,2.5,4,0.4,CASH,yes,no');
+    expect(csv).toContain('RCP-LOCAL,2026-06-16T08:00:00.000Z,,2,2,1,2,4,0.4,CARD,no,no');
+    expect(csv).toContain('RCP-EMPTY,2026-06-17T08:00:00.000Z,,0,,,,4,0.4,CASH,yes,no');
     expect(csv).not.toContain('RCP-RET');
   });
 

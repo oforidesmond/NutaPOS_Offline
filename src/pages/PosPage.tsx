@@ -26,6 +26,7 @@ import type { DiscountSettings } from '@/lib/checkoutSettings';
 import { discountSettings } from '@/lib/checkoutSettings';
 import type { CheckoutTotalsPreview } from '@/lib/checkoutTotals';
 import { previewTotals } from '@/lib/checkoutTotals';
+import { ONE_OFF_LABEL } from '@/lib/oneOffLabel';
 import { QTY_HALF, QTY_QUARTER, formatQty, normalizeQty, parseQtyInput } from '@/lib/quantity';
 import { saleService } from '@/services/saleService';
 import { computeStockShortages, type StockShortage } from '@/services/stockVarianceService';
@@ -406,7 +407,12 @@ export function PosPage() {
             {lines.map((line) => (
               <li key={line.key} className="cart-line">
                 <button type="button" className="cart-name" onClick={() => setNameLine(line)}>
-                  <span style={text.headline}>{line.product.name}</span>
+                  <span className="cart-name-title">
+                    <span style={text.headline}>{line.product.name}</span>
+                    {line.product.is_temporary === 1 ? (
+                      <span className="badge badge-one-off">{ONE_OFF_LABEL}</span>
+                    ) : null}
+                  </span>
                   <span style={text.caption}>GHS {Number(line.product.price).toFixed(2)} each</span>
                   <span style={text.subheadline}>
                     GHS {(line.product.price * normalizeQty(line.quantity)).toFixed(2)}

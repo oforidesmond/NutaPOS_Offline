@@ -7,8 +7,9 @@ import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { showToast } from '@/components/toast';
 import { useAuth } from '@/context/AuthContext';
-import { searchSales } from '@/db/saleRepository';
-import type { Sale } from '@/db/schema';
+import { productRepository } from '@/db/productRepository';
+import { getSaleWithItems, searchSales } from '@/db/saleRepository';
+import { db, type Sale, type SaleItem } from '@/db/schema';
 import {
   customRangeBounds,
   dateBounds,
@@ -16,9 +17,29 @@ import {
   type DateRangePreset,
   type IsoBounds,
 } from '@/lib/dateBounds';
+import { ONE_OFF_LABEL } from '@/lib/oneOffLabel';
+import { formatQty } from '@/lib/quantity';
 import { getPeriodSummary, type PeriodSummary } from '@/services/analyticsService';
 import { printSaleReceipt, printSaleWithBrowser } from '@/services/printerService';
 import { text } from '@/theme';
+
+type HistoryLineView = {
+  id: string;
+  name: string;
+  quantity: number;
+  totalPrice: number;
+  isOneOff: boolean;
+};
+
+function toHistoryLineView(item: SaleItem, name: string): HistoryLineView {
+  return {
+    id: item.id,
+    name,
+    quantity: item.quantity,
+    totalPrice: item.total_price,
+    isOneOff: item.is_temporary_product === 1,
+  };
+}
 
 type Range = Extract<DateRangePreset, 'today' | 'week' | 'month' | 'all' | 'custom'>;
 
@@ -55,6 +76,10 @@ export function SalesHistoryPage() {
   const [minAmountStr, setMinAmountStr] = useState('');
   const [maxAmountStr, setMaxAmountStr] = useState('');
   const [rows, setRows] = useState<Sale[]>([]);
+  const [oneOffSaleIds, setOneOffSaleIds] = useState<Set<string>>(() => new Set());
+  const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
+  const [expandedLines, setExpandedLines] = useState<HistoryLineView[] | null>(null);
+  const [expandLoading, setExpandLoading] = useState(false);
   const [summary, setSummary] = useState<PeriodSummary | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [printingSaleId, setPrintingSaleId] = useState<string | null>(null);
@@ -125,6 +150,19 @@ export function SalesHistoryPage() {
           list = list.filter((sale) => (sale.payment_method ?? '').toUpperCase().includes(method));
         }
         setRows(list);
+        setExpandedSaleId(null);
+        setExpandedLines(null);
+        const saleIds = list.map((sale) => sale.id);
+        if (saleIds.length === 0) {
+          setOneOffSaleIds(new Set());
+        } else {
+          const items = await db.sale_items.where('sale_id').anyOf(saleIds).toArray();
+          const flagged = new Set<string>();
+          for (const item of items) {
+            if (item.is_temporary_product === 1) flagged.add(item.sale_id);
+          }
+          setOneOffSaleIds(flagged);
+        }
         const period = await getPeriodSummary(bounds);
         setSummary(period);
       } finally {
@@ -133,6 +171,34 @@ export function SalesHistoryPage() {
     },
     [range, customFrom, customTo, receiptQuery, minAmountStr, maxAmountStr, payment],
   );
+
+  const toggleSaleDetails = (saleId: string) => {
+    if (expandedSaleId === saleId) {
+      setExpandedSaleId(null);
+      setExpandedLines(null);
+      return;
+    }
+    setExpandedSaleId(saleId);
+    setExpandLoading(true);
+    setExpandedLines(null);
+    void (async () => {
+      try {
+        const bundle = await getSaleWithItems(saleId);
+        if (!bundle) {
+          setExpandedLines([]);
+          return;
+        }
+        const views: HistoryLineView[] = [];
+        for (const item of bundle.items) {
+          const product = await productRepository.findById(item.product_id);
+          views.push(toHistoryLineView(item, product?.name ?? item.product_id.slice(0, 8)));
+        }
+        setExpandedLines(views);
+      } finally {
+        setExpandLoading(false);
+      }
+    })();
+  };
 
   useEffect(() => {
     void load();
@@ -269,6 +335,12 @@ export function SalesHistoryPage() {
                 Open full reports
               </Link>
             ) : null}
+            {summary.oneOffLineCount > 0 ? (
+              <p style={{ ...text.caption, gridColumn: '1 / -1' }}>
+                {ONE_OFF_LABEL} GHS {summary.oneOffRevenue.toFixed(2)} · {summary.oneOffLineCount} line
+                {summary.oneOffLineCount === 1 ? '' : 's'}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -376,17 +448,53 @@ export function SalesHistoryPage() {
             {rows.map((sale) => {
               const label = sale.receipt_number ?? sale.id.slice(0, 8).toUpperCase();
               const printing = printingSaleId === sale.id;
+              const hasOneOff = oneOffSaleIds.has(sale.id);
+              const expanded = expandedSaleId === sale.id;
               return (
                 <article key={sale.id} className="history-card">
                   <div className="history-main">
-                    <div className="history-top">
-                      <p style={text.headline}>{label}</p>
-                      {sale.synced_at ? <span className="badge">Synced</span> : null}
-                    </div>
-                    <p className="history-meta" style={text.footnote}>
-                      {sale.sold_at.slice(0, 16)} · GHS {Number(sale.total_amount).toFixed(2)} ·{' '}
-                      {sale.payment_method ?? ''}
-                    </p>
+                    <button
+                      type="button"
+                      className="history-expand"
+                      aria-expanded={expanded}
+                      onClick={() => toggleSaleDetails(sale.id)}
+                    >
+                      <div className="history-top">
+                        <p style={text.headline}>{label}</p>
+                        <div className="history-top-badges">
+                          {hasOneOff ? <span className="badge badge-one-off">{ONE_OFF_LABEL}</span> : null}
+                          {sale.synced_at ? <span className="badge">Synced</span> : null}
+                        </div>
+                      </div>
+                      <p className="history-meta" style={text.footnote}>
+                        {sale.sold_at.slice(0, 16)} · GHS {Number(sale.total_amount).toFixed(2)} ·{' '}
+                        {sale.payment_method ?? ''}
+                        {expanded ? '' : ' · Tap for items'}
+                      </p>
+                    </button>
+                    {expanded ? (
+                      <div className="history-lines" role="region" aria-label={`Items for ${label}`}>
+                        {expandLoading ? (
+                          <p style={text.caption}>Loading items…</p>
+                        ) : expandedLines && expandedLines.length === 0 ? (
+                          <p style={text.caption}>No line items</p>
+                        ) : (
+                          expandedLines?.map((line) => (
+                            <div key={line.id} className="history-line">
+                              <div className="history-line-name">
+                                <span style={text.callout}>{line.name}</span>
+                                {line.isOneOff ? (
+                                  <span className="badge badge-one-off">{ONE_OFF_LABEL}</span>
+                                ) : null}
+                              </div>
+                              <span style={text.footnote}>
+                                {formatQty(line.quantity)} · GHS {Number(line.totalPrice).toFixed(2)}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    ) : null}
                   </div>
                   <button
                     type="button"

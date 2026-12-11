@@ -2,6 +2,7 @@ import { db, type Product, type Sale, type SaleItem } from '@/db/schema';
 import { listSalesInRange } from '@/db/saleRepository';
 import type { IsoBounds } from '@/lib/dateBounds';
 import { dayBounds, priorPeriodBounds, utcDayKey } from '@/lib/dateBounds';
+import { ONE_OFF_BUCKET_PRODUCT_ID, ONE_OFF_LABEL } from '@/lib/oneOffLabel';
 
 export type PeriodSummary = {
   grossSales: number;
@@ -21,6 +22,10 @@ export type PeriodSummary = {
   linesWithCost: number;
   linesMissingCost: number;
   profitIncomplete: boolean;
+  /** Pre-tax net revenue from one-off (temporary) lines. */
+  oneOffRevenue: number;
+  /** Count of one-off lines on forward sales in the period (not returns). */
+  oneOffLineCount: number;
 };
 
 export type PaymentBucket = {
@@ -34,6 +39,8 @@ export type TopProductRow = {
   name: string;
   quantity: number;
   revenue: number;
+  /** True for the synthetic aggregated one-off bucket row. */
+  isOneOff?: boolean;
 };
 
 export type StaffBucket = {
@@ -94,6 +101,8 @@ function emptySummary(): PeriodSummary {
     linesWithCost: 0,
     linesMissingCost: 0,
     profitIncomplete: false,
+    oneOffRevenue: 0,
+    oneOffLineCount: 0,
   };
 }
 
@@ -109,6 +118,9 @@ function summarize(sales: Sale[], itemsBySale: Map<string, SaleItem[]>): PeriodS
       out.returnsAmount = roundMoney(out.returnsAmount + sale.total_amount);
       for (const item of items) {
         out.pretaxNetRevenue = roundMoney(out.pretaxNetRevenue - item.total_price);
+        if (item.is_temporary_product === 1) {
+          out.oneOffRevenue = roundMoney(out.oneOffRevenue - item.total_price);
+        }
         if (item.unit_cost == null || !Number.isFinite(item.unit_cost)) {
           out.linesMissingCost += 1;
         } else {
@@ -128,6 +140,10 @@ function summarize(sales: Sale[], itemsBySale: Map<string, SaleItem[]>): PeriodS
 
     for (const item of items) {
       out.pretaxNetRevenue = roundMoney(out.pretaxNetRevenue + item.total_price);
+      if (item.is_temporary_product === 1) {
+        out.oneOffRevenue = roundMoney(out.oneOffRevenue + item.total_price);
+        out.oneOffLineCount += 1;
+      }
       if (item.unit_cost == null || !Number.isFinite(item.unit_cost)) {
         out.linesMissingCost += 1;
       } else {
@@ -174,10 +190,17 @@ export async function getTopProducts(
   const { sales, itemsBySale } = await loadSalesAndItems(bounds);
   const saleSign = new Map(sales.map((s) => [s.id, s.is_return === 1 ? -1 : 1]));
   const agg = new Map<string, { quantity: number; revenue: number }>();
+  let oneOffQty = 0;
+  let oneOffRevenue = 0;
 
   for (const [saleId, items] of itemsBySale) {
     const sign = saleSign.get(saleId) ?? 1;
     for (const item of items) {
+      if (item.is_temporary_product === 1) {
+        oneOffQty = roundMoney(oneOffQty + sign * item.quantity);
+        oneOffRevenue = roundMoney(oneOffRevenue + sign * item.total_price);
+        continue;
+      }
       const row = agg.get(item.product_id) ?? { quantity: 0, revenue: 0 };
       row.quantity = roundMoney(row.quantity + sign * item.quantity);
       row.revenue = roundMoney(row.revenue + sign * item.total_price);
@@ -197,7 +220,19 @@ export async function getTopProducts(
   }));
 
   rows.sort((a, b) => (sortBy === 'quantity' ? b.quantity - a.quantity : b.revenue - a.revenue));
-  return rows.filter((r) => r.quantity !== 0 || r.revenue !== 0).slice(0, limit);
+  const catalog = rows.filter((r) => r.quantity !== 0 || r.revenue !== 0).slice(0, limit);
+
+  if (oneOffQty !== 0 || oneOffRevenue !== 0) {
+    catalog.push({
+      productId: ONE_OFF_BUCKET_PRODUCT_ID,
+      name: `${ONE_OFF_LABEL} items`,
+      quantity: oneOffQty,
+      revenue: oneOffRevenue,
+      isOneOff: true,
+    });
+  }
+
+  return catalog;
 }
 
 export async function getStaffBreakdown(bounds: IsoBounds): Promise<StaffBucket[]> {

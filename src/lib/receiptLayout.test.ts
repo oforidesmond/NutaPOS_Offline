@@ -197,6 +197,29 @@ describe('buildThermalReceipt', () => {
     expect(text).not.toContain('x0.250');
   });
 
+  it('marks one-off lines on the receipt', async () => {
+    mockedGetSale.mockResolvedValue({
+      ...sampleSale,
+      items: [{ ...sampleSale.items[0], is_temporary_product: 1 as const }],
+    });
+    mockedFindProduct.mockResolvedValue({
+      id: 'prod-1',
+      barcode: null,
+      sku: null,
+      name: 'Custom snack',
+      price: 5,
+      cost_price: null,
+      stock_quantity: 0,
+      category_id: null,
+      is_temporary: 1,
+      synced_at: null,
+      updated_at: '',
+      auto_convert_json: null,
+    });
+    const text = await buildThermalReceipt('sale-1');
+    expect(text).toContain('Custom snack (one-off) x1');
+  });
+
   it('includes compact NutaSolutions footer', async () => {
     mockedGetSale.mockResolvedValue(sampleSale);
     const text = await buildThermalReceipt('sale-1');

@@ -128,6 +128,80 @@ describe('analyticsService', () => {
     expect(summary.grossProfit).toBe(15);
     expect(summary.marginPercent).toBe(60);
     expect(summary.profitIncomplete).toBe(false);
+    expect(summary.oneOffRevenue).toBe(0);
+    expect(summary.oneOffLineCount).toBe(0);
+  });
+
+  it('tracks one-off revenue and line count separately from catalog sales', async () => {
+    await db.sales.bulkPut([
+      sale({ id: 's1', total_amount: 25, payment_method: 'CASH' }),
+      sale({
+        id: 'r1',
+        total_amount: 5,
+        is_return: 1,
+        original_sale_id: 's1',
+        payment_method: 'RETURN',
+        sold_at: '2026-11-24T14:00:00.000Z',
+      }),
+    ]);
+    await db.sale_items.bulkPut([
+      item({ id: 'i1', sale_id: 's1', product_id: 'p1', quantity: 1, total_price: 10, unit_cost: 4 }),
+      item({
+        id: 'i2',
+        sale_id: 's1',
+        product_id: 'p3',
+        quantity: 1,
+        total_price: 15,
+        unit_cost: 0,
+        is_temporary_product: 1,
+      }),
+      item({
+        id: 'i3',
+        sale_id: 'r1',
+        product_id: 'p3',
+        quantity: 1,
+        total_price: 5,
+        unit_cost: 0,
+        is_temporary_product: 1,
+      }),
+    ]);
+
+    const summary = await getPeriodSummary(dayBounds('2026-11-24'));
+    expect(summary.oneOffLineCount).toBe(1);
+    expect(summary.oneOffRevenue).toBe(10);
+  });
+
+  it('buckets one-off lines in top products instead of ranking each SKU', async () => {
+    await db.sales.add(sale({ id: 's1', total_amount: 35 }));
+    await db.sale_items.bulkPut([
+      item({ id: 'i1', sale_id: 's1', product_id: 'p1', quantity: 2, total_price: 20, unit_cost: 4 }),
+      item({
+        id: 'i2',
+        sale_id: 's1',
+        product_id: 'p3',
+        quantity: 1,
+        total_price: 8,
+        unit_cost: 0,
+        is_temporary_product: 1,
+      }),
+      item({
+        id: 'i3',
+        sale_id: 's1',
+        product_id: 'temp-2',
+        quantity: 1,
+        total_price: 7,
+        unit_cost: 0,
+        is_temporary_product: 1,
+      }),
+    ]);
+
+    const top = await getTopProducts(dayBounds('2026-11-24'), 10, 'revenue');
+    expect(top.map((row) => row.productId)).toEqual(['p1', '__one_off__']);
+    expect(top[0].name).toBe('Paracetamol');
+    expect(top[1].isOneOff).toBe(true);
+    expect(top[1].name).toBe('One-off items');
+    expect(top[1].quantity).toBe(2);
+    expect(top[1].revenue).toBe(15);
   });
 
   it('flags incomplete profit when unit_cost is null', async () => {

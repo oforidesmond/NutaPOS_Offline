@@ -11,6 +11,7 @@ import { useAuth } from '@/context/AuthContext';
 import { productRepository } from '@/db/productRepository';
 import { getReturnedQuantitiesByProduct, getSaleWithItems, searchSales } from '@/db/saleRepository';
 import type { Sale } from '@/db/schema';
+import { ONE_OFF_LABEL } from '@/lib/oneOffLabel';
 import { formatQty, normalizeQty, parseQtyInput } from '@/lib/quantity';
 import { InternetRequiredForReturnError, returnService, type ReturnLineInput } from '@/services/returnService';
 import { text } from '@/theme';
@@ -216,10 +217,12 @@ export function ReturnsPage() {
           {lines.map((line) => (
             <div key={line.itemId} className="return-line">
               <div>
-                <p style={text.callout}>{line.name}</p>
+                <p style={text.callout} className="history-line-name">
+                  <span>{line.name}</span>
+                  {line.isTemp ? <span className="badge badge-one-off">{ONE_OFF_LABEL}</span> : null}
+                </p>
                 <p style={text.caption}>
                   Max {formatQty(line.maxQty)} · {line.unitPrice.toFixed(2)} each
-                  {line.isTemp ? ' · temp' : ''}
                 </p>
               </div>
               <input

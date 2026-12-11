@@ -98,6 +98,7 @@ export const batchOperationsService = {
       'Sale tax',
       'Payment',
       'Synced',
+      'One-off',
     ];
     const lines = [headers.map(csvEscape).join(',')];
     for (const sale of sales) {
@@ -136,6 +137,7 @@ function csvRow(sale: Sale, item: SaleItem | null, productName: string): string 
     sale.tax_amount,
     sale.payment_method,
     sale.synced_at ? 'yes' : 'no',
+    item?.is_temporary_product === 1 ? 'yes' : 'no',
   ]
     .map(csvEscape)
     .join(',');
